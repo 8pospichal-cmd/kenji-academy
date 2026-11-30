@@ -1,5 +1,6 @@
 'use strict';
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY || '');
+const { grantAccess } = require('./_grant');
 
 // Po platbě se člověk přihlašuje e-mailem, pod kterým zaplatil — tier mu na něj
 // přidělil stripe-webhook.js. Když ho přepíše překlepem nebo použije jinou adresu,
@@ -10,6 +11,10 @@ const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY || '');
 //
 // Session ID zná jen kupující (přišlo mu v adrese po platbě) a vrací se z něj
 // jediný údaj, navíc jen u zaplacené objednávky.
+//
+// Zároveň je to pojistka za webhook: zaplacenou session ověřenou přímo u Stripe
+// zpracuje stejně jako webhook (přístup, objednávka, uvítací e-mail). Když už ji
+// zpracoval webhook, nic se nezopakuje.
 
 function json(statusCode, body) {
   return {
@@ -28,7 +33,10 @@ exports.handler = async function handler(event) {
     const session = await stripe.checkout.sessions.retrieve(id);
     if (!session || session.payment_status !== 'paid') return json(404, { error: 'Not paid' });
     const email = (session.customer_details && session.customer_details.email) || '';
-    return json(200, { email: String(email).toLowerCase() });
+    let granted = null;
+    try { granted = await grantAccess(session, 'page'); }
+    catch (e) { console.error('checkout-email: přidělení přístupu selhalo:', e.message); }
+    return json(200, { email: String(email).toLowerCase(), granted: !!granted && granted !== 'skip' });
   } catch (error) {
     console.warn('checkout-email:', error.message);
     return json(404, { error: 'Not found' });
