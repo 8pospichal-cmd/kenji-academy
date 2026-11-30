@@ -23,9 +23,22 @@ Authentication → **URL Configuration** → **Redirect URLs** → přidat:
 
 ```
 https://kenjiacademy.cz/obnova-hesla.html
+https://www.kenjiacademy.cz/obnova-hesla.html
+https://www.kenjiacademy.cz/**
 ```
 
-Bez toho Supabase odkaz z e-mailu odmítne a člověk skončí na chybové stránce.
+Bez toho Supabase odkaz z e-mailu odmítne a vrátí člověka na Site URL.
+Web má pro jistotu dvě pojistky: posílá adresu bez www (Netlify ji přesměruje
+na www i s tokenem) a odkaz pro obnovu, který přistane jinde, sám přesměruje
+na `obnova-hesla.html`.
+
+## Záloha odesílání
+
+Když Supabase e-mail pro obnovu hesla nepošle (limit odesílání, chyba SMTP),
+prohlížeč zavolá `netlify/functions/password-reset.js`: ta vytvoří odkaz přes
+Supabase admin API a pošle ho přímo přes Resend. Potřebuje v Netlify
+`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` a `RESEND_API_KEY` (už nastavené
+kvůli platbám a e-mailům po nákupu).
 
 ## Proměnné v šablonách
 

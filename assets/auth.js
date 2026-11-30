@@ -45,6 +45,12 @@
     return f.indexOf('.') >= 0 ? f : f + '.html';
   })();
 
+  // Pojistka pro obnovu hesla: kdyby Supabase odkaz z e-mailu vrátil jinam (např. na úvod,
+  // když návratová adresa není povolená), přenes token rovnou na formulář pro nové heslo.
+  if (/[#&]type=recovery(&|$)/.test(location.hash) && currentFile !== 'obnova-hesla.html') {
+    location.replace(ROOT + 'obnova-hesla.html' + location.hash);
+  }
+
   const READ_KEY = 'kenji_read_v1';
   const QUIZ_KEY = 'kenji_quiz_v1';
   const USER_KEY = 'kenji_user'; // { email, instagram, tier }
@@ -409,13 +415,31 @@
 
   // Zapomenuté heslo → Supabase pošle odkaz na obnovu, který přistane na obnova-hesla.html.
   // Adresu je nutné mít povolenou v Supabase → Authentication → URL Configuration.
+  // Na ostrém webu posíláme přesně povolenou adresu bez www (Netlify ji přesměruje
+  // na www i s tokenem) — adresa s www v seznamu není a Supabase by ji tiše zahodil.
+  function passwordResetTarget() {
+    if (/(^|\.)kenjiacademy\.cz$/.test(location.hostname)) return 'https://kenjiacademy.cz/obnova-hesla.html';
+    return new URL(ROOT + 'obnova-hesla.html', location.href).href;
+  }
+  // Když Supabase e-mail odmítne poslat (limit, chyba SMTP), pošle ho naše funkce přes Resend.
+  async function requestPasswordResetFallback(email) {
+    try {
+      const res = await fetch(ROOT + '.netlify/functions/password-reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email })
+      });
+      return { ok: res.ok };
+    } catch (e) { return { ok: false }; }
+  }
   async function requestPasswordReset(email) {
-    const sb = await getSupabase();
-    if (!sb) return { ok: false, err: 'offline' };
-    const target = new URL(ROOT + 'obnova-hesla.html', location.href).href;
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: target });
-    if (error) { console.warn('reset hesla', error); return { ok: false, err: error.message }; }
-    return { ok: true };
+    const sb = await getSupabase().catch(function () { return null; });
+    if (sb) {
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: passwordResetTarget() });
+      if (!error) return { ok: true };
+      console.warn('reset hesla přes Supabase selhal, zkouším zálohu', error);
+    }
+    return requestPasswordResetFallback(email);
   }
 
   // Nastavení/změna hesla běží na už ověřené session → NEPOSÍLÁ žádný e-mail.
